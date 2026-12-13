@@ -39,6 +39,12 @@ const alerts = (report.site || []).flatMap((site) =>
     risk: Number(a.riskcode),
     count: Number(a.count || (a.instances || []).length || 1),
     site: site['@name'],
+    instances: (a.instances || []).slice(0, 5).map((i) => ({
+      method: i.method,
+      uri: i.uri,
+      param: i.param,
+      evidence: i.evidence,
+    })),
   })),
 );
 
@@ -57,9 +63,26 @@ const markdown = [
   '|------|------|-------|-----------|',
   ...(rows.length ? rows : ['| - | - | No alerts | - |']),
   '',
+  ...details(alerts.filter((a) => a.risk >= 1)),
   blocking.length ? `❌ ${blocking.length} blocking alert(s)` : '✅ No blocking alerts',
   '',
 ].join('\n');
+
+// Where each Low/Medium/High alert was found (first 5 instances), to make triage easy.
+function details(list) {
+  if (!list.length) return [];
+  const lines = ['<details><summary>Instances of Low+ alerts</summary>', ''];
+  for (const a of list) {
+    lines.push(`**${RISK[a.risk]} · ${a.id} · ${a.name}**`, '');
+    for (const i of a.instances) {
+      const extra = [i.param && `param \`${i.param}\``, i.evidence && `evidence \`${i.evidence}\``].filter(Boolean).join(', ');
+      lines.push(`- \`${i.method || 'GET'} ${i.uri}\`${extra ? ` (${extra})` : ''}`);
+    }
+    lines.push('');
+  }
+  lines.push('</details>', '');
+  return lines;
+}
 
 console.log(markdown);
 
