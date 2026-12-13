@@ -69,7 +69,7 @@ describe('security headers (the issues a DAST scan like ZAP checks for)', () => 
   test('sets HSTS, Permissions-Policy and no-store caching', () => {
     expect(headers['strict-transport-security']).toContain('max-age=31536000');
     expect(headers['permissions-policy']).toContain('camera=()');
-    expect(headers['cache-control']).toBe('no-store');
+    expect(headers['cache-control']).toBe('no-store, no-cache, must-revalidate');
   });
 
   test('sets cross-origin isolation headers', () => {

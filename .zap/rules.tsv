@@ -5,3 +5,10 @@
 # Accepted: the API sends "Cache-Control: no-store" on purpose, so ZAP reports the
 # responses as non-storable. This is informational and is the behaviour we want.
 10049	IGNORE	(Storable and Cacheable Content)
+
+# Accepted: Sec-Fetch-* rules check REQUEST headers that browsers add automatically.
+# ZAP's own crawler requests do not send them, and a JSON API cannot set them on the client.
+90005	IGNORE	(Sec-Fetch-Dest Header is Missing)
+90006	IGNORE	(Sec-Fetch-Mode Header is Missing)
+90007	IGNORE	(Sec-Fetch-Site Header is Missing)
+90008	IGNORE	(Sec-Fetch-User Header is Missing)

@@ -28,7 +28,8 @@ function securityHeaders() {
   return (req, res, next) => {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
     // API responses should never be cached by browsers or shared proxies.
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     helmetMiddleware(req, res, next);
   };
 }

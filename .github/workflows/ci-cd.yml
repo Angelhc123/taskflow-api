@@ -23,8 +23,8 @@ jobs:
     name: Unit & integration tests (Jest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -32,7 +32,7 @@ jobs:
       - run: npm run test:ci
       - name: Upload test and coverage reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unit-test-reports
           path: reports/
@@ -49,7 +49,7 @@ jobs:
     env:
       RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }} # Railway *project* token
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Stamp build info (GET /health will report this commit)
         run: sh scripts/write-build-info.sh "$GITHUB_SHA" github-actions
       - name: railway up
@@ -60,8 +60,8 @@ jobs:
     needs: deploy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Wait until the new version is live
@@ -72,7 +72,7 @@ jobs:
           BASE_URL: ${{ env.APP_URL }}
       - name: Upload Newman report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: newman-report
           path: reports/newman/
@@ -85,10 +85,10 @@ jobs:
       contents: read
       issues: write # the ZAP actions open/update an issue with the findings
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: ZAP baseline scan (passive)
-        uses: zaproxy/action-baseline@v0.14.0
+        uses: zaproxy/action-baseline@v0.15.0
         with:
           target: ${{ env.APP_URL }}
           rules_file_name: .zap/rules.tsv
@@ -97,8 +97,15 @@ jobs:
           artifact_name: zap-baseline-report
           fail_action: false
 
-      - name: Keep the baseline JSON report
-        run: cp report_json.json zap-baseline.json
+      # Both ZAP actions write report_*.{json,html,md} in the workspace. Move the baseline
+      # reports out of the way, otherwise the API scan container cannot overwrite them.
+      - name: Keep the baseline reports
+        run: |
+          mkdir -p zap-reports
+          sudo mv report_json.json zap-reports/baseline.json
+          sudo mv report_html.html zap-reports/baseline.html
+          sudo mv report_md.md zap-reports/baseline.md
+          sudo chown -R "$(id -u):$(id -g)" zap-reports
 
       - name: ZAP API scan (active, driven by the OpenAPI definition)
         uses: zaproxy/action-api-scan@v0.10.0
@@ -111,12 +118,23 @@ jobs:
           artifact_name: zap-api-report
           fail_action: false
 
-      - name: Keep the API scan JSON report
-        run: cp report_json.json zap-api.json
+      - name: Keep the API scan reports
+        run: |
+          sudo mv report_json.json zap-reports/api.json
+          sudo mv report_html.html zap-reports/api.html
+          sudo mv report_md.md zap-reports/api.md
+          sudo chown -R "$(id -u):$(id -g)" zap-reports
+
+      - name: Upload all ZAP reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: zap-reports
+          path: zap-reports/
 
       - name: Security gate - fail on High (or the ZAP_FAIL_ON variable)
         run: |
           status=0
-          node scripts/zap-gate.js zap-baseline.json "${{ vars.ZAP_FAIL_ON || 'high' }}" || status=1
-          node scripts/zap-gate.js zap-api.json "${{ vars.ZAP_FAIL_ON || 'high' }}" || status=1
+          node scripts/zap-gate.js zap-reports/baseline.json "${{ vars.ZAP_FAIL_ON || 'high' }}" || status=1
+          node scripts/zap-gate.js zap-reports/api.json "${{ vars.ZAP_FAIL_ON || 'high' }}" || status=1
           exit $status

@@ -14,3 +14,6 @@ zap.yaml
 
 # NOTE: build-info.json is NOT ignored on purpose: the CI pipeline writes it right
 # before `railway up`, and Railway skips files listed here when uploading.
+
+# ZAP report folder created by the DAST job
+zap-reports/
