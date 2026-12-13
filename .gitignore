@@ -1,0 +1,16 @@
+node_modules/
+reports/
+coverage/
+*.log
+.npm/
+.env
+.env.*
+
+# OWASP ZAP reports written by the scans in CI
+report_json.json
+report_html.html
+report_md.md
+zap.yaml
+
+# NOTE: build-info.json is NOT ignored on purpose: the CI pipeline writes it right
+# before `railway up`, and Railway skips files listed here when uploading.

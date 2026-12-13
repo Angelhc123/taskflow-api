@@ -1,0 +1,12 @@
+node_modules
+reports
+coverage
+tests
+postman
+.zap
+.git
+.github
+.gitlab-ci.yml
+*.md
+npm-debug.log*
+.env*

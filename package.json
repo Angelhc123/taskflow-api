@@ -1,0 +1,56 @@
+{
+  "name": "taskflow-api",
+  "version": "1.0.0",
+  "description": "Small task-management REST API used to demo DAST (OWASP ZAP), API testing (Postman/Newman) and CI/CD test automation (GitHub Actions, GitLab CI) with deployment to Railway.",
+  "main": "src/server.js",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "jest",
+    "test:ci": "jest --ci --coverage --reporters=default --reporters=jest-junit",
+    "test:api": "npx --yes -p newman@6 -p newman-reporter-htmlextra@1 newman run postman/taskflow.postman_collection.json -e postman/local.postman_environment.json",
+    "test:api:ci": "npx --yes -p newman@6 -p newman-reporter-htmlextra@1 newman run postman/taskflow.postman_collection.json --env-var baseUrl=$BASE_URL --reporters cli,htmlextra,junit --reporter-htmlextra-export reports/newman/index.html --reporter-htmlextra-title \"TaskFlow API - Newman report\" --reporter-junit-export reports/newman/junit.xml",
+    "zap:gate": "node scripts/zap-gate.js"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "collectCoverageFrom": [
+      "src/**/*.js",
+      "!src/server.js"
+    ],
+    "coverageDirectory": "reports/coverage",
+    "coverageReporters": [
+      "text",
+      "text-summary",
+      "lcov",
+      "cobertura"
+    ]
+  },
+  "jest-junit": {
+    "outputDirectory": "reports/junit",
+    "outputName": "unit.xml",
+    "suiteName": "TaskFlow API unit & integration tests"
+  },
+  "keywords": [
+    "express",
+    "owasp-zap",
+    "newman",
+    "postman",
+    "gitlab-ci",
+    "railway"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.3.0",
+    "helmet": "^8.3.1"
+  },
+  "devDependencies": {
+    "jest": "^30.5.2",
+    "jest-junit": "^17.0.0",
+    "supertest": "^7.3.2"
+  }
+}

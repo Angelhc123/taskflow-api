@@ -1,0 +1,7 @@
+# OWASP ZAP rules configuration (used by the baseline and API scans).
+# Format: <rule id><TAB><IGNORE|WARN|FAIL><TAB>(<rule name>)
+# Only add IGNORE lines for findings you have reviewed and accepted, and write down why.
+#
+# Accepted: the API sends "Cache-Control: no-store" on purpose, so ZAP reports the
+# responses as non-storable. This is informational and is the behaviour we want.
+10049	IGNORE	(Storable and Cacheable Content)

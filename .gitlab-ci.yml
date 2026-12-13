@@ -1,0 +1,106 @@
+# GitLab CI/CD pipeline for the TaskFlow API
+#
+#   test      -> Jest unit & integration tests (JUnit + Cobertura coverage in the MR/pipeline UI)
+#   api-test  -> Postman collection run with Newman against a throw-away instance inside the job
+#   deploy    -> railway up (only on the default branch)
+#   verify    -> wait for the new commit to be live, then run the same Newman collection in production
+#
+# Required CI/CD variables (Settings > CI/CD > Variables):
+#   RAILWAY_TOKEN       Railway project token (masked)
+#   RAILWAY_SERVICE_ID  Railway service id
+#   RAILWAY_APP_URL     e.g. https://taskflow-gitlab-production.up.railway.app
+
+stages:
+  - test
+  - api-test
+  - deploy
+  - verify
+
+variables:
+  npm_config_cache: "$CI_PROJECT_DIR/.npm"
+
+default:
+  image: node:22-alpine
+  interruptible: true
+
+.npm-cache:
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - .npm/
+
+unit-tests:
+  stage: test
+  extends: .npm-cache
+  script:
+    - npm ci --prefer-offline
+    - npm run test:ci
+  coverage: '/All files[^|]*\|[^|]*\s+([\d\.]+)/'
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - reports/
+    reports:
+      junit: reports/junit/unit.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: reports/coverage/cobertura-coverage.xml
+
+api-tests-ephemeral:
+  stage: api-test
+  extends: .npm-cache
+  needs: []
+  script:
+    - npm ci --omit=dev --prefer-offline
+    - PORT=3000 node src/server.js > server.log 2>&1 &
+    - sh scripts/wait-for-deploy.sh http://localhost:3000 "" 60
+    - BASE_URL=http://localhost:3000 npm run test:api:ci
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - reports/newman/
+      - server.log
+    reports:
+      junit: reports/newman/junit.xml
+
+deploy-railway:
+  stage: deploy
+  image:
+    name: ghcr.io/railwayapp/cli:latest
+    entrypoint: [""]
+  needs:
+    - job: unit-tests
+      artifacts: false
+    - job: api-tests-ephemeral
+      artifacts: false
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  resource_group: production
+  environment:
+    name: production
+    url: $RAILWAY_APP_URL
+  script:
+    - sh scripts/write-build-info.sh "$CI_COMMIT_SHA" gitlab-ci
+    - railway up --service "$RAILWAY_SERVICE_ID" --ci
+
+verify-production:
+  stage: verify
+  needs:
+    - job: deploy-railway
+      artifacts: false
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - sh scripts/wait-for-deploy.sh "$RAILWAY_APP_URL" "$CI_COMMIT_SHA"
+    - BASE_URL=$RAILWAY_APP_URL npm run test:api:ci
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - reports/newman/
+    reports:
+      junit: reports/newman/junit.xml

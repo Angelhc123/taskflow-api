@@ -1,0 +1,122 @@
+name: CI/CD - tests, deploy to Railway, API tests and DAST
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Repository variable, e.g. https://taskflow-api-production.up.railway.app
+  APP_URL: ${{ vars.RAILWAY_APP_URL }}
+
+jobs:
+  unit-tests:
+    name: Unit & integration tests (Jest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:ci
+      - name: Upload test and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: reports/
+
+  deploy:
+    name: Deploy to Railway
+    needs: unit-tests
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    container: ghcr.io/railwayapp/cli:latest
+    environment:
+      name: production
+      url: ${{ vars.RAILWAY_APP_URL }}
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }} # Railway *project* token
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stamp build info (GET /health will report this commit)
+        run: sh scripts/write-build-info.sh "$GITHUB_SHA" github-actions
+      - name: railway up
+        run: railway up --service "${{ vars.RAILWAY_SERVICE_ID }}" --ci
+
+  api-tests:
+    name: API tests (Postman + Newman)
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Wait until the new version is live
+        run: sh scripts/wait-for-deploy.sh "$APP_URL" "$GITHUB_SHA"
+      - name: Run the Postman collection with Newman
+        run: npm run test:api:ci
+        env:
+          BASE_URL: ${{ env.APP_URL }}
+      - name: Upload Newman report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: newman-report
+          path: reports/newman/
+
+  dast:
+    name: DAST (OWASP ZAP)
+    needs: api-tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # the ZAP actions open/update an issue with the findings
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: ZAP baseline scan (passive)
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: ${{ env.APP_URL }}
+          rules_file_name: .zap/rules.tsv
+          cmd_options: '-a'
+          issue_title: 'ZAP baseline scan report'
+          artifact_name: zap-baseline-report
+          fail_action: false
+
+      - name: Keep the baseline JSON report
+        run: cp report_json.json zap-baseline.json
+
+      - name: ZAP API scan (active, driven by the OpenAPI definition)
+        uses: zaproxy/action-api-scan@v0.10.0
+        with:
+          target: ${{ env.APP_URL }}/openapi.json
+          format: openapi
+          rules_file_name: .zap/rules.tsv
+          cmd_options: '-a'
+          issue_title: 'ZAP API scan report'
+          artifact_name: zap-api-report
+          fail_action: false
+
+      - name: Keep the API scan JSON report
+        run: cp report_json.json zap-api.json
+
+      - name: Security gate - fail on High (or the ZAP_FAIL_ON variable)
+        run: |
+          status=0
+          node scripts/zap-gate.js zap-baseline.json "${{ vars.ZAP_FAIL_ON || 'high' }}" || status=1
+          node scripts/zap-gate.js zap-api.json "${{ vars.ZAP_FAIL_ON || 'high' }}" || status=1
+          exit $status
